@@ -49,6 +49,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -287,6 +293,43 @@ private fun TimeInputRow(
     onValueChange: (String) -> Unit,
     onCapture: () -> Unit
 ) {
+    val focusRequester = remember { FocusRequester() }
+
+    var editingValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = value,
+                selection = TextRange(value.length)
+            )
+        )
+    }
+
+    val fieldValue = if (editingValue.text == value) {
+        editingValue
+    } else {
+        TextFieldValue(
+            text = value,
+            selection = TextRange(value.length)
+        )
+    }
+
+    SideEffect {
+        if (editingValue != fieldValue) {
+            editingValue = fieldValue
+        }
+    }
+
+    val selectionStart = fieldValue.selection.min
+    val selectionEnd = fieldValue.selection.max
+
+    val remainingText = fieldValue.text.removeRange(
+        selectionStart,
+        selectionEnd
+    )
+
+    val canInsertColon =
+        ':' !in remainingText && '.' !in remainingText
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -302,26 +345,85 @@ private fun TimeInputRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
             )
+
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(
+                    alpha = 0.5f
+                ),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                ),
             ) {
                 BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
+                    value = fieldValue,
+                    onValueChange = { newValue ->
+                        editingValue = newValue
+
+                        if (newValue.text != value) {
+                            onValueChange(newValue.text)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal
+                    ),
+                    cursorBrush = SolidColor(
+                        MaterialTheme.colorScheme.primary
+                    ),
                     singleLine = true,
                 )
             }
         }
+
+        // Colon insertion button
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = if (canInsertColon) 1f else 0.5f
+                    )
+                )
+                .clickable(
+                    enabled = canInsertColon,
+                    role = Role.Button,
+                    onClick = {
+                        val updatedText = fieldValue.text.replaceRange(
+                            selectionStart,
+                            selectionEnd,
+                            ":"
+                        )
+
+                        editingValue = TextFieldValue(
+                            text = updatedText,
+                            selection = TextRange(selectionStart + 1)
+                        )
+
+                        onValueChange(updatedText)
+                        focusRequester.requestFocus()
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = ":",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = if (canInsertColon) 1f else 0.4f
+                ),
+                fontWeight = FontWeight.Bold
+            )
+        }
+
         Box(
             modifier = Modifier
                 .height(48.dp)
@@ -342,7 +444,9 @@ private fun TimeInputRow(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = stringResource(Res.string.submit_intro_capture_button),
+                    text = stringResource(
+                        Res.string.submit_intro_capture_button
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
@@ -351,6 +455,7 @@ private fun TimeInputRow(
         }
     }
 }
+
 
 private fun formatSecondsToMMSS(seconds: Double): String {
     val mins = floor(seconds / 60).toInt()
